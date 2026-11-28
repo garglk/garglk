@@ -32,6 +32,8 @@ jobs:
           libjpeg-turbo8-dev
           libmpg123-dev
           libopenmpt-dev
+          libsdl2-dev
+          libsdl2-mixer-dev
           libsndfile-dev
           libspeechd-dev
           libturbojpeg0-dev
