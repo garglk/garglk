@@ -9,8 +9,9 @@ set -eux
 # -a: Build an AppImage (x86_64) on Linux.
 # -m: Build both x86_64 and ARM DMG on Mac.
 # -n: Notarize the resulting binary (Mac only).
-# -w: Build Windows releases. MSVC is used for x86_64 and aarch64
-#     (Qt 6), MinGW for i686 and armv7 (Qt 5).
+# -w: Build Windows releases (i686, x86_64, aarch64, armv7) with MinGW.
+# -l: Build a legacy Windows release (i686, Qt 5) for Windows 7 and 8.1,
+#     which Qt 6 doesn't support. This produces only a ZIP.
 
 fatal() {
     echo "${@}" >&2
@@ -18,15 +19,19 @@ fatal() {
 }
 
 build_appimage=
+build_legacy_windows=
 build_mac=
 build_windows=
 notarize=
 
-while getopts "amnw" o
+while getopts "almnw" o
 do
     case "${o}" in
         a)
             build_appimage=1
+            ;;
+        l)
+            build_legacy_windows=1
             ;;
         m)
             build_mac=1
@@ -38,7 +43,7 @@ do
             build_windows=1
             ;;
         *)
-            fatal "Usage: $0 [-amnw]"
+            fatal "Usage: $0 [-almnw]"
             ;;
     esac
 done
@@ -87,14 +92,13 @@ if [[ "${build_windows}" ]]
 then
     for arch in i686 x86_64 aarch64 armv7
     do
-        case "${arch}" in
-            x86_64|aarch64)
-                ./msvc.sh -c -a "${arch}"
-                ;;
-            *)
-                ./windows.sh -c -a "${arch}"
-                ;;
-        esac
+        ./windows.sh -c -a "${arch}"
         ./package-windows.sh "${arch}"
     done
+fi
+
+if [[ "${build_legacy_windows}" ]]
+then
+    ./windows.sh -c -5 -a i686
+    ./package-windows.sh i686 win7
 fi

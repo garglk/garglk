@@ -94,14 +94,16 @@ Section "DoInstall"
     Push "garglk.ini"
     Call unix2dos
 
-    CreateDirectory $INSTDIR\plugins\platforms
-    SetOutPath $INSTDIR\plugins\platforms
-    File "build\dist\plugins\platforms\*"
+    SetOutPath $INSTDIR\plugins
+    File /r "build\dist\plugins\*"
+
+    SetOutPath $INSTDIR\themes
+    File "build\dist\themes\*.json"
 
     WriteUninstaller "uninstall.exe"
 
     ; CreateShortCut takes the shortcut's working directory from $OUTDIR,
-    ; which is still plugins\platforms from the SetOutPath above. Reset
+    ; which is still themes from the SetOutPath above. Reset
     ; it so that a Gargoyle started from the Start Menu gets the
     ; installation directory as its working directory: that is the one
     ; value it can recognize as "nobody chose this", which is what lets
@@ -183,9 +185,9 @@ Section "Uninstall"
     Delete $INSTDIR\*.txt
     Delete $INSTDIR\*.ttf
     Delete $INSTDIR\unifont*.otf
-    Delete $INSTDIR\plugins\platforms\*.*
-    RMDir $INSTDIR\plugins\platforms
-    RMDir $INSTDIR\plugins
+    RMDir /r $INSTDIR\plugins
+    Delete $INSTDIR\themes\*.json
+    RMDir $INSTDIR\themes
 
     ; Remove shortcuts, if any
     !insertmacro MUI_STARTMENU_GETFOLDER Application $R0
