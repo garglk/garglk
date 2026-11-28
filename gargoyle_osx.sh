@@ -156,6 +156,17 @@ copy_new_dylibs() {
   find "${BUNDLE}" -type f -print0 | while IFS= read -r -d "" file
   do
     otool -L "${file}" | grep -F "${HOMEBREW_OR_MACPORTS_LOCATION}" | sed -E -e 's/^[[:space:]]+(.*)[[:space:]]+\([^)]*\)$/\1/' >> "${ALL_DYLIB_PATHS}"
+
+    # Some libraries (e.g. brotli) refer to their siblings via @rpath.
+    # Resolve these against the Homebrew/MacPorts lib directory, skipping
+    # Gargoyle's own libraries.
+    otool -L "${file}" | sed -n -E -e 's/^[[:space:]]+@rpath\/([^[:space:]]+)[[:space:]]+\([^)]*\)$/\1/p' | while IFS= read -r rpath_dylib
+    do
+      if [[ ! -e "${GARGDIST}/${rpath_dylib}" && -e "${HOMEBREW_OR_MACPORTS_LOCATION}/lib/${rpath_dylib}" ]]
+      then
+        echo "${HOMEBREW_OR_MACPORTS_LOCATION}/lib/${rpath_dylib}" >> "${ALL_DYLIB_PATHS}"
+      fi
+    done
   done
   UNIQUE_DYLIB_PATHS="$(mktemp -t gargoylebuild)"
   sort "${ALL_DYLIB_PATHS}" | uniq > "${UNIQUE_DYLIB_PATHS}"
@@ -183,7 +194,10 @@ until copy_new_dylibs ; do true; done
 echo "Changing dylib IDs and references..."
 
 # Change the dylib IDs in Frameworks.
-find "${BUNDLE}/Frameworks" -type f -exec install_name_tool -id "@executable_path/../Frameworks/$(basename "{}")" {} \;
+for dylib in "${BUNDLE}"/Frameworks/*.dylib
+do
+  install_name_tool -id "@executable_path/../Frameworks/$(basename "${dylib}")" "${dylib}"
+done
 
 # Use the dylibs in Frameworks.
 find "${BUNDLE}" -type f -print0 | while IFS= read -r -d "" file_path
@@ -197,7 +211,11 @@ done
 # Use the built dylibs.
 find "${BUNDLE}" -type f -print0 | while IFS= read -r -d "" file_path
 do
-  find "${GARGDIST}" -type f -name '*.dylib' -exec install_name_tool -change "@executable_path/$(basename "{}")" "@executable_path/../Frameworks/$(basename "{}")" "${file_path}" \;
+  for dylib in "${GARGDIST}"/*.dylib
+  do
+    dylib="$(basename "${dylib}")"
+    install_name_tool -change "@executable_path/${dylib}" "@executable_path/../Frameworks/${dylib}" "${file_path}"
+  done
 done
 
 # Ensure interpreters can find libgarglk
