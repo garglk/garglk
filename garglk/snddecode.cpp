@@ -393,7 +393,7 @@ public:
             }
         }
 
-        fluid_synth_set_interp_method(m_synth.get(), -1, FLUID_INTERP_7THORDER);
+        fluid_synth_set_interp_method(m_synth.get(), -1, FLUID_INTERP_4THORDER);
 
         m_player.reset(new_fluid_player(m_synth.get()));
         if (m_player == nullptr) {
