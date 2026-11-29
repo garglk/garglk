@@ -25,7 +25,6 @@ jobs:
           fuse
           git
           grep
-          libfluidsynth-dev
           libfmt-dev
           libfontconfig1-dev
           libfreetype-dev

@@ -20,9 +20,9 @@
 // SDL3 sound backend. Unlike the SDL2 backend (sndsdl.cpp), this does not use
 // SDL_mixer: it decodes through the shared garglk::Decoder layer (snddecode)
 // and feeds one SDL_AudioStream per channel, letting base SDL3 mix the bound
-// streams and resample each to the device. The decoder libraries (libsndfile,
-// mpg123, libopenmpt, fluidsynth) are the same ones the Qt backend uses, so
-// format support is identical and SDL3_mixer is not required.
+// streams and resample each to the device. The decoders (libsndfile, mpg123,
+// libopenmpt, and the bundled simplemid for MIDI) are the same ones the Qt
+// backend uses, so format support is identical and SDL3_mixer is not required.
 
 #ifdef _WIN32
 #define SDL_MAIN_HANDLED

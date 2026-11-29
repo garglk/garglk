@@ -30,7 +30,6 @@ jobs:
         run: yum -y install
           cmake
           dotnet-sdk-8.0
-          fluidsynth-devel
           fmt-devel
           fontconfig-devel
           freetype-devel

@@ -297,8 +297,8 @@ std::deque<std::string> gli_conf_soundfonts = {GARGLK_DEFAULT_SOUNDFONT};
 std::deque<std::string> gli_conf_soundfonts;
 #endif
 
-bool gli_conf_fluidsynth_chorus = true;
-bool gli_conf_fluidsynth_reverb = true;
+bool gli_conf_midi_chorus = true;
+bool gli_conf_midi_reverb = true;
 
 bool gli_conf_fullscreen = false;
 
@@ -887,10 +887,11 @@ static void readoneconfig(const std::string &fname, const std::string &argv0, co
                 while (argstream >> quoted(soundfont)) {
                     gli_conf_soundfonts.push_front(soundfont);
                 }
-            } else if (cmd == "fluidsynth_reverb") {
-                gli_conf_fluidsynth_reverb = asbool(arg);
-            } else if (cmd == "fluidsynth_chorus") {
-                gli_conf_fluidsynth_chorus = asbool(arg);
+            } else if (cmd == "midi_reverb" || cmd == "fluidsynth_reverb") {
+                // fluidsynth_* are the names from when FluidSynth played MIDI.
+                gli_conf_midi_reverb = asbool(arg);
+            } else if (cmd == "midi_chorus" || cmd == "fluidsynth_chorus") {
+                gli_conf_midi_chorus = asbool(arg);
             } else if (cmd == "fullscreen") {
                 gli_conf_fullscreen = asbool(arg);
             } else if (cmd == "zoom") {

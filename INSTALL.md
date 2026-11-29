@@ -25,9 +25,8 @@ overridden with the `WITH_BUNDLED_FMT` configure option (see below).
 If you want sound support, there are three backends: SDL2, SDL3, and Qt. For
 SDL2, you will need SDL2 and SDL2_mixer. For both SDL3 and Qt you will need
 libsndfile (with Vorbis support), mpg123, and libopenmpt. SDL3 requires only
-SDL3 (no SDL3_mixer), and Qt requires QtMultimedia. In addition, if fluidsynth
-is installed, it will be used for MIDI in the SDL3 and Qt backends, but it is
-optional.
+SDL3 (no SDL3_mixer), and Qt requires QtMultimedia. MIDI in the SDL3 and Qt
+backends is played by a bundled synthesizer, so needs nothing more.
 
 If you want text-to-speech support on Unix, you will need speech-dispatcher.
 Windows and macOS natively provide text-to-speech APIs which are used on those

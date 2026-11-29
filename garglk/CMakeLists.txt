@@ -280,14 +280,6 @@ function(garglk_add_snddecode)
         target_include_directories(garglk-common PRIVATE
             ${SNDFILE_INCLUDE_DIR} ${MPG123_INCLUDE_DIR} ${OPENMPT_INCLUDE_DIR})
         target_link_libraries(garglk-common PRIVATE ${SNDFILE} ${MPG123} ${OPENMPT})
-
-        find_library(FLUIDSYNTH NAMES fluidsynth libfluidsynth)
-        if(FLUIDSYNTH)
-            find_path(FLUIDSYNTH_INCLUDE_DIR fluidsynth.h REQUIRED)
-            target_compile_definitions(garglk-common PRIVATE GARGLK_HAS_FLUIDSYNTH)
-            target_include_directories(garglk-common PRIVATE ${FLUIDSYNTH_INCLUDE_DIR})
-            target_link_libraries(garglk-common PRIVATE ${FLUIDSYNTH})
-        endif()
     else()  # Linux/Mac native, or Linux/Mac cross-compiling to MSVC: use pkg-config
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(SOUND REQUIRED IMPORTED_TARGET sndfile libmpg123 libopenmpt)
@@ -297,15 +289,14 @@ function(garglk_add_snddecode)
         endif()
 
         target_link_libraries(garglk-common PRIVATE PkgConfig::SOUND)
-
-        pkg_check_modules(FLUIDSYNTH IMPORTED_TARGET fluidsynth)
-        if(TARGET PkgConfig::FLUIDSYNTH)
-            target_compile_definitions(garglk-common PRIVATE GARGLK_HAS_FLUIDSYNTH)
-            target_link_libraries(garglk-common PRIVATE PkgConfig::FLUIDSYNTH)
-        endif()
     endif()
 
-    target_sources(garglk-common PRIVATE snddecode.cpp)
+    # MIDI is played by simplemid, bundled: it decodes SF3 SoundFonts'
+    # samples through libsndfile, and uses threads to do so.
+    find_package(Threads REQUIRED)
+    target_link_libraries(garglk-common PRIVATE Threads::Threads)
+    target_include_directories(garglk-common PRIVATE ../support/simplemid)
+    target_sources(garglk-common PRIVATE snddecode.cpp ../support/simplemid/simplemid.cpp)
 endfunction()
 
 if("${SOUND}" STREQUAL "QT")

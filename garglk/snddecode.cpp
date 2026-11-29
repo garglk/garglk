@@ -21,6 +21,9 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
 #include <sys/types.h>
 #include <type_traits>
 #include <utility>
@@ -30,9 +33,7 @@
 #include <mpg123.h>
 #include <sndfile.hh>
 
-#ifdef GARGLK_HAS_FLUIDSYNTH
-#include <fluidsynth.h>
-#endif
+#include "simplemid.h"
 
 #include "format.h"
 
@@ -340,126 +341,141 @@ private:
     }
 };
 
-#ifdef GARGLK_HAS_FLUIDSYNTH
-class FluidSynthSource : public Decoder {
+// One Ogg Vorbis stream of an SF3 SoundFont, decoded through libsndfile
+// to mono 16-bit samples. simplemid decodes a font's streams on several
+// threads at once, which is safe: each call has its own handle and data.
+std::optional<std::vector<std::int16_t>> decode_vorbis(const std::uint8_t *data, std::size_t size)
+{
+    struct Memory {
+        const std::uint8_t *data;
+        sf_count_t size;
+        sf_count_t at;
+    };
+
+    SF_VIRTUAL_IO io;
+    io.get_filelen = [](void *user) -> sf_count_t {
+        return static_cast<Memory *>(user)->size;
+    };
+    io.seek = [](sf_count_t offset, int whence, void *user) -> sf_count_t {
+        auto *memory = static_cast<Memory *>(user);
+        sf_count_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? memory->at : memory->size;
+        if (base + offset < 0 || base + offset > memory->size) {
+            return -1;
+        }
+        return memory->at = base + offset;
+    };
+    io.read = [](void *out, sf_count_t count, void *user) -> sf_count_t {
+        auto *memory = static_cast<Memory *>(user);
+        sf_count_t n = std::max<sf_count_t>(0, std::min(count, memory->size - memory->at));
+        std::memcpy(out, memory->data + memory->at, static_cast<std::size_t>(n));
+        memory->at += n;
+        return n;
+    };
+    io.write = [](const void *, sf_count_t, void *) -> sf_count_t {
+        return 0;
+    };
+    io.tell = [](void *user) -> sf_count_t {
+        return static_cast<Memory *>(user)->at;
+    };
+
+    Memory memory{data, static_cast<sf_count_t>(size), 0};
+    SndfileHandle file(io, &memory);
+    if (!file || file.channels() != 1) {
+        return std::nullopt;
+    }
+
+    std::vector<std::int16_t> samples;
+    std::int16_t buf[4096];
+    sf_count_t n;
+    while ((n = file.read(buf, 4096)) > 0) {
+        samples.insert(samples.end(), buf, buf + n);
+    }
+
+    if (samples.empty()) {
+        return std::nullopt;
+    }
+
+    return samples;
+}
+
+// The SoundFonts MIDI plays through: those configured, the first listed
+// first, or if none of them loads, the default SoundFont FluidSynth would
+// have used. They're loaded the first time MIDI plays and kept, since a
+// SoundFont never changes once loaded and can take a while to load.
+std::vector<std::shared_ptr<const simplemid::SoundFont>> midi_soundfonts()
+{
+    static std::mutex mutex;
+    static std::optional<std::vector<std::shared_ptr<const simplemid::SoundFont>>> fonts;
+
+    std::lock_guard<std::mutex> lock(mutex);
+
+    if (!fonts.has_value()) {
+        fonts.emplace();
+
+        // The configuration stores SoundFonts last listed first.
+        for (auto it = gli_conf_soundfonts.rbegin(); it != gli_conf_soundfonts.rend(); ++it) {
+            try {
+                fonts->push_back(simplemid::SoundFont::load(*it, decode_vorbis));
+            } catch (const simplemid::Error &) {
+            }
+        }
+
+        if (fonts->empty()) {
+            auto path = simplemid::default_soundfont();
+            if (path.has_value()) {
+                try {
+                    fonts->push_back(simplemid::SoundFont::load(*path, decode_vorbis));
+                } catch (const simplemid::Error &) {
+                }
+            }
+        }
+    }
+
+    if (fonts->empty()) {
+        throw SoundError("no SoundFont available for MIDI");
+    }
+
+    return *fonts;
+}
+
+class MidiSource : public Decoder {
 public:
-    FluidSynthSource(const std::vector<unsigned char> &buf, glui32 plays) :
-        Decoder(plays)
+    // simplemid repeats the song itself (seamlessly, the end of one pass
+    // ringing into the start of the next) and lets the last pass ring out,
+    // so the decoder plays once.
+    MidiSource(const std::vector<unsigned char> &buf, glui32 plays) :
+        Decoder(plays == 0 ? 0 : 1)
     {
-        for (const auto &level : {FLUID_PANIC, FLUID_ERR, FLUID_WARN, FLUID_INFO, FLUID_DBG}) {
-            fluid_set_log_function(level, nullptr, nullptr);
+        simplemid::Settings settings;
+        settings.sample_rate = 48000;
+        settings.reverb = gli_conf_midi_reverb;
+        settings.chorus = gli_conf_midi_chorus;
+        settings.plays = plays == 0xffffffff ? 0 : std::max<glui32>(plays, 1);
+
+        try {
+            m_player = std::make_unique<simplemid::Player>(midi_soundfonts(), buf, settings);
+        } catch (const simplemid::Error &e) {
+            throw SoundError(Format("unable to play MIDI: {}", e.what()));
         }
 
-        m_settings.reset(new_fluid_settings());
-        if (m_settings == nullptr) {
-            throw SoundError("fluidsynth unable to allocate settings");
-        }
-
-        fluid_settings_setnum(m_settings.get(), "synth.gain", 0.6);
-        fluid_settings_setint(m_settings.get(), "synth.reverb.active", gli_conf_fluidsynth_reverb);
-        fluid_settings_setint(m_settings.get(), "synth.chorus.active", gli_conf_fluidsynth_chorus);
-
-        double samplerate;
-        fluid_settings_setnum(m_settings.get(), "synth.sample-rate", 48000);
-        if (fluid_settings_getnum(m_settings.get(), "synth.sample-rate", &samplerate) == FLUID_FAILED) {
-            throw SoundError("fluidsynth unable to get sample rate");
-        }
-
-        m_synth.reset(new_fluid_synth(m_settings.get()));
-        if (m_synth == nullptr) {
-            throw SoundError("fluidsynth unable to allocate synth");
-        }
-
-        for (const auto &soundfont : gli_conf_soundfonts) {
-            fluid_synth_sfload(m_synth.get(), soundfont.c_str(), 1);
-        }
-
-        if (fluid_synth_get_sfont(m_synth.get(), 0) == nullptr) {
-            char *s = nullptr;
-
-            if (fluid_settings_dupstr(m_settings.get(), "synth.default-soundfont", &s) != FLUID_OK ||
-                s == nullptr ||
-                s[0] == 0)
-            {
-                fluid_free(s);
-                throw SoundError("fluidsynth unable to find default soundfont");
-            }
-
-            std::string soundfont = s;
-            fluid_free(s);
-
-            if (fluid_synth_sfload(m_synth.get(), soundfont.c_str(), 1) == FLUID_FAILED) {
-                throw SoundError("unable to load sound font");
-            }
-        }
-
-        fluid_synth_set_interp_method(m_synth.get(), -1, FLUID_INTERP_4THORDER);
-
-        m_player.reset(new_fluid_player(m_synth.get()));
-        if (m_player == nullptr) {
-            throw SoundError("fluidsynth unable to allocate player");
-        }
-
-        if (fluid_player_add_mem(m_player.get(), buf.data(), buf.size()) == FLUID_FAILED) {
-            throw SoundError("fluidsynth unable to load midi file");
-        }
-
-        if (fluid_player_play(m_player.get()) == FLUID_FAILED) {
-            throw SoundError("fluidsynth unable to play midi file");
-        }
-
-        set_format(samplerate, 2);
+        set_format(static_cast<int>(settings.sample_rate), 2);
     }
 
 protected:
     std::size_t source_read(void *data, std::size_t max) override {
-        if (fluid_player_get_status(m_player.get()) == FLUID_PLAYER_DONE) {
-            return 0;
-        }
-
         // 2 channels * 4-byte float = 8 bytes/frame. max may not be frame
         // aligned (SDL's get-callback requests arbitrary sizes), so report only
         // the whole frames actually written, not max.
-        std::size_t frames = max / 8;
-        if (fluid_synth_write_float(m_synth.get(), frames, data, 0, 2, data, 1, 2) != FLUID_OK) {
-            return 0;
-        }
-
-        return frames * 8;
+        return m_player->render(static_cast<float *>(data), max / 8) * 8;
     }
 
     void source_rewind() override {
-        fluid_player_stop(m_player.get());
-        fluid_player_play(m_player.get());
+        m_player->rewind();
     }
 
 private:
-    // The FluidSynth code handles null pointers in its delete
-    // functions, but does not document this fact, so to be future
-    // proof, create wrappers that check for null.
-    static void settings_deleter(fluid_settings_t *settings) {
-        if (settings != nullptr) {
-            delete_fluid_settings(settings);
-        }
-    }
-
-    static void synth_deleter(fluid_synth_t *synth) {
-        if (synth != nullptr) {
-            delete_fluid_synth(synth);
-        }
-    }
-
-    static void player_deleter(fluid_player_t *player) {
-        if (player != nullptr) {
-            delete_fluid_player(player);
-        }
-    }
-
-    std::unique_ptr<fluid_settings_t, decltype(&settings_deleter)> m_settings{nullptr, settings_deleter};
-    std::unique_ptr<fluid_synth_t, decltype(&synth_deleter)> m_synth{nullptr, synth_deleter};
-    std::unique_ptr<fluid_player_t, decltype(&player_deleter)> m_player{nullptr, player_deleter};
+    std::unique_ptr<simplemid::Player> m_player;
 };
-#endif
 
 }
 
@@ -603,10 +619,8 @@ std::shared_ptr<Decoder> create_decoder(int type, std::vector<unsigned char> dat
             return std::make_shared<SndfileSource>(std::move(data), plays);
         case giblorb_ID_MP3:
             return std::make_shared<Mpg123Source>(std::move(data), plays);
-#ifdef GARGLK_HAS_FLUIDSYNTH
         case giblorb_ID_MIDI:
-            return std::make_shared<FluidSynthSource>(data, plays);
-#endif
+            return std::make_shared<MidiSource>(data, plays);
         default:
             throw SoundError("unsupported sound type");
         }
