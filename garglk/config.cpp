@@ -337,6 +337,19 @@ static void parsecolor(const std::string &str, Color &rgb)
     }
 }
 
+// Read a value that may be quoted. On Windows, backslash is the path
+// separator, so it can't also be std::quoted's escape character: there,
+// nothing is escaped. Nothing is lost, since Windows paths can't contain
+// double quotes.
+static auto quoted(std::string &str)
+{
+#ifdef _WIN32
+    return std::quoted(str, '"', '\0');
+#else
+    return std::quoted(str);
+#endif
+}
+
 // Return a vector of all possible config files. This is in order of
 // highest priority to lowest (i.e. earlier entries should take
 // precedence over later entries).
@@ -525,7 +538,7 @@ void garglk::config_entries(const std::string &fname, bool accept_bare, const st
             accept = std::any_of(matches.begin(), matches.end(), [&line](const std::string &match) {
                 std::istringstream s(line.substr(1, line.size() - 2));
                 std::string pattern;
-                while (s >> std::quoted(pattern)) {
+                while (s >> quoted(pattern)) {
 #ifdef _WIN32
                     if (PathMatchSpecA(garglk::downcase(match).c_str(), garglk::downcase(pattern).c_str())) {
 #else
@@ -871,7 +884,7 @@ static void readoneconfig(const std::string &fname, const std::string &argv0, co
                 std::istringstream argstream(arg);
                 std::string soundfont;
 
-                while (argstream >> std::quoted(soundfont)) {
+                while (argstream >> quoted(soundfont)) {
                     gli_conf_soundfonts.push_front(soundfont);
                 }
             } else if (cmd == "fluidsynth_reverb") {
@@ -1003,7 +1016,7 @@ static void readoneconfig(const std::string &fname, const std::string &argv0, co
                 };
 
                 if (argstream >> style) {
-                    while (argstream >> std::quoted(file)) {
+                    while (argstream >> quoted(file)) {
                         try {
                             for (const auto &fontface : facemap.at(style)) {
                                 gli_conf_glyph_substitution_files[fontface].push_back(file);
