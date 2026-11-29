@@ -230,6 +230,13 @@ cp fonts/Gargoyle*.ttf $BUNDLE/Resources/Fonts
 cp fonts/unifont*.otf $BUNDLE/Resources
 cp themes/*.json $BUNDLE/Resources/themes
 
+# SDL3 sound plays MIDI through simplemid, which needs a SoundFont; SDL2
+# sound uses SDL_mixer's MIDI instead.
+if [[ "${GARGOYLE_SOUND}" == "SDL3" ]]
+then
+    cp soundfonts/GeneralUser-GS.sf3 "$BUNDLE/Resources"
+fi
+
 codesign -s - -f --deep Gargoyle.app
 
 if [[ -z "${GARGOYLE_NO_DMG}" ]]

@@ -398,9 +398,13 @@ std::optional<std::vector<std::int16_t>> decode_vorbis(const std::uint8_t *data,
     return samples;
 }
 
+// The SoundFont Gargoyle ships with, installed in its data directory.
+constexpr const char *BUNDLED_SOUNDFONT = "GeneralUser-GS.sf3";
+
 // The SoundFonts MIDI plays through: those configured, the first listed
-// first, or if none of them loads, the default SoundFont FluidSynth would
-// have used. They're loaded the first time MIDI plays and kept, since a
+// first, or if none of them loads, the system's default SoundFont (where
+// FluidSynth would look for one), or failing that, the one Gargoyle ships
+// with. They're loaded the first time MIDI plays and kept, since a
 // SoundFont never changes once loaded and can take a while to load.
 std::vector<std::shared_ptr<const simplemid::SoundFont>> midi_soundfonts()
 {
@@ -421,10 +425,14 @@ std::vector<std::shared_ptr<const simplemid::SoundFont>> midi_soundfonts()
         }
 
         if (fonts->empty()) {
-            auto path = simplemid::default_soundfont();
-            if (path.has_value()) {
+            auto paths = simplemid::default_soundfont_paths();
+            paths.push_back(Format("{}/{}", garglk::windatadir(), BUNDLED_SOUNDFONT));
+            paths.push_back(BUNDLED_SOUNDFONT);
+
+            for (const auto &path : paths) {
                 try {
-                    fonts->push_back(simplemid::SoundFont::load(*path, decode_vorbis));
+                    fonts->push_back(simplemid::SoundFont::load(path, decode_vorbis));
+                    break;
                 } catch (const simplemid::Error &) {
                 }
             }

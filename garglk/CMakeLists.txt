@@ -324,6 +324,12 @@ else()
     message(FATAL_ERROR "Unknown SOUND backend \"${SOUND}\"; valid values are SDL2, SDL3, QT, or NONE (\"SDL\" is accepted as an alias for SDL2).")
 endif()
 
+# The Qt and SDL3 backends play MIDI through simplemid, which needs a
+# SoundFont, so one is installed for when the system has none.
+if("${SOUND}" STREQUAL "QT" OR "${SOUND}" STREQUAL "SDL3")
+    set(BUNDLED_SOUNDFONT "${PROJECT_SOURCE_DIR}/soundfonts/GeneralUser-GS.sf3")
+endif()
+
 if(IMAGES STREQUAL "SYSTEM")
     find_package(PNG 1.6 REQUIRED)
     target_include_directories(garglk-common PRIVATE ${PNG_INCLUDE_DIRS})
@@ -520,6 +526,10 @@ if(DIST_INSTALL)
             "${PROJECT_SOURCE_DIR}/themes/dark.json"
             "${PROJECT_SOURCE_DIR}/themes/light.json"
             DESTINATION "${PROJECT_SOURCE_DIR}/build/dist/themes")
+
+        if(BUNDLED_SOUNDFONT)
+            install(FILES "${BUNDLED_SOUNDFONT}" DESTINATION "${PROJECT_SOURCE_DIR}/build/dist")
+        endif()
     endif()
 elseif(UNIX)
     if(WITH_LAUNCHER)
@@ -577,6 +587,10 @@ elseif(UNIX)
         "${PROJECT_SOURCE_DIR}/themes/light.json"
         DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/gargoyle/themes")
 
+    if(BUNDLED_SOUNDFONT)
+        install(FILES "${BUNDLED_SOUNDFONT}" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/gargoyle")
+    endif()
+
 endif()
 
 # For users who want to test Gargoyle by running it out of the CMake build
@@ -598,3 +612,8 @@ file(COPY
     "${PROJECT_SOURCE_DIR}/fonts/unifont.otf"
     "${PROJECT_SOURCE_DIR}/fonts/unifont_upper.otf"
     DESTINATION "${CMAKE_BINARY_DIR}")
+
+# Likewise the SoundFont, which is looked for in the current directory last.
+if(BUNDLED_SOUNDFONT)
+    file(COPY "${BUNDLED_SOUNDFONT}" DESTINATION "${CMAKE_BINARY_DIR}")
+endif()

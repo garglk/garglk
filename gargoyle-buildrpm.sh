@@ -137,6 +137,7 @@ ${scare_spec}
 %{_datarootdir}/gargoyle/themes/light.json
 %{_datarootdir}/gargoyle/unifont.otf
 %{_datarootdir}/gargoyle/unifont_upper.otf
+%{_datarootdir}/gargoyle/GeneralUser-GS.sf3
 %{_datarootdir}/icons/io.github.garglk.Gargoyle.png
 %{_datarootdir}/icons/hicolor/32x32/mimetypes/application-x-adrift.png
 %{_datarootdir}/icons/hicolor/32x32/mimetypes/application-x-advsys.png

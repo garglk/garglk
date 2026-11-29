@@ -89,6 +89,7 @@ Section "DoInstall"
     File "licenses\*.txt"
     File "fonts\*.ttf"
     File "fonts\unifont*.otf"
+    File "build\dist\GeneralUser-GS.sf3"
     File "/oname=garglk.ini.tmp" "garglk\garglk.ini"
     Push "garglk.ini.tmp"
     Push "garglk.ini"
@@ -185,6 +186,7 @@ Section "Uninstall"
     Delete $INSTDIR\*.txt
     Delete $INSTDIR\*.ttf
     Delete $INSTDIR\unifont*.otf
+    Delete $INSTDIR\GeneralUser-GS.sf3
     RMDir /r $INSTDIR\plugins
     Delete $INSTDIR\themes\*.json
     RMDir $INSTDIR\themes

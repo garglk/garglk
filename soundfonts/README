@@ -1,0 +1,7 @@
+GeneralUser-GS.sf3 is GeneralUser GS v2.0.3 by S. Christian Collins, from
+https://www.schristiancollins.com/generaluser, converted from SF2 to SF3 (Ogg
+Vorbis compressed samples) with sf3convert from MuseScore's sftools. Its
+license is in licenses/GeneralUser GS.txt.
+
+It's the SoundFont MIDI is played through by the Qt and SDL3 sound backends
+when none is configured and the system has no default SoundFont.
