@@ -93,7 +93,7 @@ bool readline(char buffer[])
         } else {
             char *converted = ensureInternalEncoding(buffer);
             glk_set_style(style_Input);
-            printf(converted);
+            printf("%s", converted);
             glk_set_style(style_Normal);
             free(converted);
         }

@@ -132,6 +132,9 @@ void save(void)
     if (saveFileRef == NULL)
         error(M_SAVEFAILED);
     saveFile = glk_stream_open_file(saveFileRef, filemode_Write, 0);
+    glk_fileref_destroy(saveFileRef);
+    if (saveFile == NULL)
+        error(M_SAVEFAILED);
 
 #else
     FILE *saveFile;
@@ -283,10 +286,10 @@ static void verifyGameId(AFILE saveFile) {
 
 /*----------------------------------------------------------------------*/
 static void verifyGameName(AFILE saveFile) {
-    char savedName[256];
+    char savedName[256] = {0};
     int i = 0;
 
-    while ((savedName[i++] = fgetc(saveFile)) != '\0');
+    while (i < sizeof savedName - 1 && (savedName[i++] = fgetc(saveFile)) != '\0');
     if (strcmp(savedName, adventureName) != 0)
         error(M_SAVENAME);
 }
@@ -352,6 +355,7 @@ void restore(void)
     saveFileRef = glk_fileref_create_by_prompt(fileusage_SavedGame, filemode_Read, 0);
     if (saveFileRef == NULL) return;
     saveFile = glk_stream_open_file(saveFileRef, filemode_Read, 0);
+    glk_fileref_destroy(saveFileRef);
     if (saveFile == NULL) return;
 
 #else

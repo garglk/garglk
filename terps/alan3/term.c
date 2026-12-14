@@ -115,6 +115,7 @@ void statusline(void)
     glui32 glkWidth;
     char line[100];
     int pcol = col;
+    int pcapitalize = capitalize;
 
     if (!statusLineOption) return;
     if (glkStatusWin == NULL)
@@ -133,6 +134,7 @@ void statusline(void)
 
     onStatusLine = true;
     col = 1;
+    capitalize = true;
     glk_window_move_cursor(glkStatusWin, 1, 0);
     sayInstance(where(HERO, true));
 
@@ -146,6 +148,7 @@ void statusline(void)
     needSpace = false;
 
     col = pcol;
+    capitalize = pcapitalize;
     onStatusLine = false;
 
     glk_set_window(glkMainWin);
