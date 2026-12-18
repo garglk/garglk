@@ -901,34 +901,6 @@ void win_textbuffer_redraw(window_t *win)
     }
 }
 
-static void scrollresize(window_textbuffer_t *dwin)
-{
-    int i;
-
-    dwin->lines.resize(dwin->scrollback + SCROLLBACK);
-
-    dwin->chars = dwin->lines[0].chars.data();
-    dwin->attrs = dwin->lines[0].attrs.data();
-
-    for (i = dwin->scrollback; i < (dwin->scrollback + SCROLLBACK); i++) {
-        dwin->lines[i].dirty = false;
-        dwin->lines[i].repaint = false;
-        dwin->lines[i].lm = 0;
-        dwin->lines[i].rm = 0;
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-        dwin->lines[i].newline = false;
-        dwin->lines[i].chars.fill(' ');
-        dwin->lines[i].attrs.fill(attr_t{});
-    }
-
-    dwin->scrollback += SCROLLBACK;
-}
-
 static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_break = false)
 {
     int i;
@@ -950,10 +922,12 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
         *dwin->unread_marker_line += lines_to_scroll;
     }
 
-    // A flow break past a tall image can scroll by more than one resize adds.
-    while (dwin->scrollmax > dwin->scrollback - lines_to_scroll
-            || dwin->lastseen > dwin->scrollback - lines_to_scroll) {
-        scrollresize(dwin);
+    // Grow once even when a tall image spans several scrollback blocks.
+    int required = std::max(dwin->scrollmax, dwin->lastseen) + lines_to_scroll;
+    if (required > dwin->scrollback) {
+        int blocks = (required - dwin->scrollback + SCROLLBACK - 1) / SCROLLBACK;
+        dwin->lines.grow(blocks * SCROLLBACK);
+        dwin->scrollback += blocks * SCROLLBACK;
     }
 
     if (dwin->lastseen >= dwin->height) {
@@ -979,12 +953,9 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
         line_0.flow_break_pos = line_0.len;
     }
 
-    for (i = dwin->scrollback - 1; i > lines_to_scroll - 1; i--) {
-        dwin->lines[i] = dwin->lines[i - lines_to_scroll];
-        if (i < dwin->height) {
-            touch(dwin, i);
-        }
-    }
+    dwin->lines.scroll(lines_to_scroll);
+    dwin->chars = dwin->lines[0].chars.data();
+    dwin->attrs = dwin->lines[0].attrs.data();
 
     if (flow_break) {
         dwin->radjn = 0;
@@ -1005,18 +976,10 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
     }
 
     for (i = 0; i < lines_to_scroll; i++) {
-        touch(dwin, i);
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-        dwin->lines[i].newline = false;
-        dwin->lines[i].lm = dwin->ladjw;
-        dwin->lines[i].rm = dwin->radjw;
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].chars.fill(' ');
-        dwin->lines[i].attrs.fill(attr_t{});
+        auto &line = dwin->lines[i];
+        line = tbline_t{};
+        line.lm = dwin->ladjw;
+        line.rm = dwin->radjw;
     }
 
     dwin->numchars = 0;

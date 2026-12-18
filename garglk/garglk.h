@@ -1019,10 +1019,42 @@ struct tbline_t {
 };
 
 struct window_textbuffer_t {
+    class ScrollableLines {
+    public:
+        explicit ScrollableLines(std::size_t size) : m_lines(size) {
+        }
+
+        tbline_t &operator[](std::size_t index) {
+            return m_lines[(m_head + index) % m_lines.size()];
+        }
+
+        const tbline_t &operator[](std::size_t index) const {
+            return m_lines[(m_head + index) % m_lines.size()];
+        }
+
+        void grow(std::size_t count) {
+            std::vector<tbline_t> grown;
+            grown.reserve(m_lines.size() + count);
+            for (std::size_t i = 0; i < m_lines.size(); ++i) {
+                grown.push_back(std::move((*this)[i]));
+            }
+            grown.resize(m_lines.size() + count);
+            m_lines.swap(grown);
+            m_head = 0;
+        }
+
+        void scroll(std::size_t count) {
+            m_head = (m_head + m_lines.size() - count) % m_lines.size();
+        }
+
+    private:
+        std::vector<tbline_t> m_lines;
+        std::size_t m_head = 0;
+    };
+
     explicit window_textbuffer_t(window_t *owner_) :
         owner(owner_)
     {
-        lines.resize(scrollback);
         chars = lines[0].chars.data();
         attrs = lines[0].attrs.data();
     }
@@ -1044,7 +1076,7 @@ struct window_textbuffer_t {
     int spaced = 0;
     int dashed = 0;
 
-    std::vector<tbline_t> lines;
+    ScrollableLines lines{SCROLLBACK};
     int scrollback = SCROLLBACK;
 
     int numchars = 0; // number of chars in last line: lines[0]
