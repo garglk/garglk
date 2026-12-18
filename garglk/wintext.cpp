@@ -91,11 +91,9 @@ static void touchscroll(window_textbuffer_t *dwin)
 
 std::vector<char> gli_get_text(window_textbuffer_t *dwin)
 {
-    int s = dwin->scrollmax < SCROLLBACK ? dwin->scrollmax : SCROLLBACK - 1;
-
     std::vector<char> text;
-    for (int lineidx = s; lineidx >= 0; lineidx--) {
-        auto line = dwin->lines[lineidx];
+    for (int lineidx = dwin->scrollmax; lineidx >= 0; lineidx--) {
+        const auto &line = dwin->lines[lineidx];
         for (int charidx = 0; charidx < line.len; charidx++) {
             std::array<char, 4> buf;
             auto n = gli_encode_utf8(line.chars[charidx], buf.data(), 4);
