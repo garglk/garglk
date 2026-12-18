@@ -80,7 +80,7 @@ static void touchscroll(window_textbuffer_t *dwin)
     int i;
     gli_clear_selection();
     winrepaint(win->bbox.x0, win->bbox.y0, win->bbox.x1, win->bbox.y1);
-    for (i = 0; i < dwin->scrollmax; i++) {
+    for (i = 0; i < dwin->height; i++) {
         dwin->lines[i].dirty = true;
     }
 
