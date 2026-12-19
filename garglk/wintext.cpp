@@ -804,37 +804,40 @@ void win_textbuffer_redraw(window_t *win)
     // draw the images
     //
 
-    for (i = 0; i < dwin->scrollback; i++) {
-        ln = dwin->lines[i];
-
+    // A picture anchored above the viewport can still extend into it.
+    for (i = dwin->scrollpos; i <= dwin->scrollmax && dwin->max_picture_height > 0; i++) {
         y = y0 + (dwin->height - (i - dwin->scrollpos) - 1) * gli_leading;
+        if (y + dwin->max_picture_height <= y0) {
+            break;
+        }
 
-        if (ln.lpic) {
-            if (y < y1 && y + ln.lpic->h > y0) {
-                gli_draw_picture(ln.lpic.get(),
+        const auto &line = dwin->lines[i];
+        if (line.lpic) {
+            if (y < y1 && y + line.lpic->h > y0) {
+                gli_draw_picture(line.lpic.get(),
                         x0 / GLI_SUBPIX, y,
                         x0 / GLI_SUBPIX, y0, x1 / GLI_SUBPIX, y1);
-                link = ln.lhyper;
+                link = line.lhyper;
                 hy0 = y > y0 ? y : y0;
-                hy1 = y + ln.lpic->h < y1 ? y + ln.lpic->h : y1;
+                hy1 = y + line.lpic->h < y1 ? y + line.lpic->h : y1;
                 hx0 = x0 / GLI_SUBPIX;
-                hx1 = x0 / GLI_SUBPIX + ln.lpic->w < x1 / GLI_SUBPIX
-                            ? x0 / GLI_SUBPIX + ln.lpic->w
+                hx1 = x0 / GLI_SUBPIX + line.lpic->w < x1 / GLI_SUBPIX
+                            ? x0 / GLI_SUBPIX + line.lpic->w
                             : x1 / GLI_SUBPIX;
                 gli_put_hyperlink(link, hx0, hy0, hx1, hy1);
             }
         }
 
-        if (ln.rpic) {
-            if (y < y1 && y + ln.rpic->h > y0) {
-                gli_draw_picture(ln.rpic.get(),
-                        x1 / GLI_SUBPIX - ln.rpic->w, y,
+        if (line.rpic) {
+            if (y < y1 && y + line.rpic->h > y0) {
+                gli_draw_picture(line.rpic.get(),
+                        x1 / GLI_SUBPIX - line.rpic->w, y,
                         x0 / GLI_SUBPIX, y0, x1 / GLI_SUBPIX, y1);
-                link = ln.rhyper;
+                link = line.rhyper;
                 hy0 = y > y0 ? y : y0;
-                hy1 = y + ln.rpic->h < y1 ? y + ln.rpic->h : y1;
-                hx0 = x1 / GLI_SUBPIX - ln.rpic->w > x0 / GLI_SUBPIX
-                            ? x1 / GLI_SUBPIX - ln.rpic->w
+                hy1 = y + line.rpic->h < y1 ? y + line.rpic->h : y1;
+                hx0 = x1 / GLI_SUBPIX - line.rpic->w > x0 / GLI_SUBPIX
+                            ? x1 / GLI_SUBPIX - line.rpic->w
                             : x0 / GLI_SUBPIX;
                 hx1 = x1 / GLI_SUBPIX;
                 gli_put_hyperlink(link, hx0, hy0, hx1, hy1);
@@ -1277,6 +1280,7 @@ void win_textbuffer_clear(window_t *win)
     win->attr.bgcolor = gli_override_bg;
     win->attr.reverse = false;
 
+    dwin->max_picture_height = 0;
     dwin->ladjw = dwin->radjw = 0;
     dwin->ladjn = dwin->radjn = 0;
 
@@ -2056,6 +2060,7 @@ static bool put_picture(window_textbuffer_t *dwin, const std::shared_ptr<picture
         }
     }
 
+    dwin->max_picture_height = std::max(dwin->max_picture_height, pic->h);
     return true;
 }
 

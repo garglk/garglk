@@ -1083,6 +1083,8 @@ struct window_textbuffer_t {
     glui32 *chars;    // alias to lines[0].chars
     attr_t *attrs;    // alias to lines[0].attrs
 
+    int max_picture_height = 0;
+
     // adjust margins temporarily for images
     int ladjw = 0;
     int ladjn = 0;
