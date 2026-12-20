@@ -89,6 +89,24 @@ static Uint32 volume_timer_callback(Uint32 interval, void *param)
         return 0;
     }
 
+    // Avoid a potential race: if the fade is canceled, it stops the
+    // timer associated with this callback; but if this is preempted
+    // after being called but before taking the lock, init_fade() could
+    // get to the point it takes a lock (blocking _this_ lock if this
+    // function is scheduled) and replaces the old fade. In short, the
+    // callback can be called when the correct fade is registered, but
+    // by the time it gets here, the fade has been replaced. SDL3
+    // includes the timer in the callback, so it's a simple matter of
+    // ensuring the correct timer is still registered.
+    //
+    // Since SDL2 doesn't supply the timer ID in this way, just accept
+    // the possibility that an old callback will fire on a new fade.
+#ifdef GARGLK_CONFIG_SDL3
+    if (chan->timer != id) {
+        return 0;
+    }
+#endif
+
     chan->float_volume += chan->volume_delta;
 
     if (chan->float_volume < 0) {
