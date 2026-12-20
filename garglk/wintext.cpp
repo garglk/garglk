@@ -1793,6 +1793,14 @@ void win_textbuffer_store_selection(window_textbuffer_t *dwin)
     gli_clipboard_copy(std::vector<glui32>(&dwin->chars[start], &dwin->chars[end]));
 }
 
+static void recall_history(window_textbuffer_t *dwin)
+{
+    // The current input request may be shorter than the one that saved this command.
+    auto &entry = *dwin->history_it;
+    int len = std::min<int>(entry.size(), dwin->inmax);
+    put_text_uni(dwin, entry.data(), len, dwin->infence, dwin->numchars - dwin->infence);
+}
+
 // Any key, during line input.
 void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
 {
@@ -1843,7 +1851,7 @@ void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
         // of history, so do nothing).
         if (dwin->history_it + 1 != dwin->history.end()) {
             ++dwin->history_it;
-            put_text_uni(dwin, dwin->history_it->data(), dwin->history_it->size(), dwin->infence, dwin->numchars - dwin->infence);
+            recall_history(dwin);
         }
         break;
 
@@ -1856,7 +1864,7 @@ void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
 
         // Load the next (newer) history entry.
         --dwin->history_it;
-        put_text_uni(dwin, dwin->history_it->data(), dwin->history_it->size(), dwin->infence, dwin->numchars - dwin->infence);
+        recall_history(dwin);
 
         // If we're at the beginning now, we're done cycling, and have
         // reloaded the user's currently-typed text. Since cycling is over,
