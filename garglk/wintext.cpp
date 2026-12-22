@@ -443,7 +443,7 @@ void win_textbuffer_redraw(window_t *win)
     // Erase the old marker when the boundary moves.
     if (dwin->prev_unread_marker_line != dwin->unread_marker_line
             && dwin->prev_unread_marker_line.has_value()
-            && *dwin->prev_unread_marker_line < dwin->scrollback) {
+            && static_cast<std::size_t>(*dwin->prev_unread_marker_line) < dwin->lines.size()) {
         dwin->lines[*dwin->prev_unread_marker_line].dirty = true;
         // Line repainting does not cover the margin square.
         if (unread_marker_mode() == 2 && !win->is_transparent()) {
@@ -937,11 +937,10 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
     }
 
     // Grow once even when a tall image spans several scrollback blocks.
-    int required = std::max(dwin->scrollmax, dwin->lastseen) + lines_to_scroll;
-    if (required > dwin->scrollback) {
-        int blocks = (required - dwin->scrollback + SCROLLBACK - 1) / SCROLLBACK;
+    std::size_t required = std::max(dwin->scrollmax, dwin->lastseen) + lines_to_scroll;
+    if (required > dwin->lines.size()) {
+        std::size_t blocks = (required - dwin->lines.size() + SCROLLBACK - 1) / SCROLLBACK;
         dwin->lines.grow(blocks * SCROLLBACK);
-        dwin->scrollback += blocks * SCROLLBACK;
     }
 
     if (dwin->lastseen >= dwin->height) {
@@ -1285,7 +1284,6 @@ bool win_textbuffer_unputchar_uni(window_t *win, glui32 ch)
 void win_textbuffer_clear(window_t *win)
 {
     window_textbuffer_t *dwin = win->winbuffer();
-    int i;
 
     win->attr.fgcolor = gli_override_fg;
     win->attr.bgcolor = gli_override_bg;
@@ -1301,28 +1299,14 @@ void win_textbuffer_clear(window_t *win)
     dwin->numchars = 0;
     dwin->inview = 0;
 
-    for (i = 0; i < dwin->scrollback; i++) {
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].lm = 0;
-        dwin->lines[i].rm = 0;
-        dwin->lines[i].newline = false;
-        dwin->lines[i].dirty = true;
-        dwin->lines[i].repaint = false;
-    }
+    dwin->lines.clear();
 
     dwin->lastseen = 0;
     dwin->scrollpos = 0;
     dwin->scrollmax = 0;
     dwin->unread_marker_line.reset();
 
-    for (i = 0; i < dwin->height; i++) {
+    for (int i = 0; i < dwin->height; i++) {
         touch(dwin, i);
     }
 }

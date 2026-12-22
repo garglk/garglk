@@ -1032,6 +1032,28 @@ struct window_textbuffer_t {
             return m_lines[(m_head + index) % m_lines.size()];
         }
 
+        [[nodiscard]] std::size_t size() const {
+            return m_lines.size();
+        }
+
+        void clear() {
+            for (auto &line : m_lines) {
+                line.len = 0;
+                line.flow_break_pos.reset();
+
+                line.lpic.reset();
+                line.rpic.reset();
+
+                line.lhyper = 0;
+                line.rhyper = 0;
+                line.lm = 0;
+                line.rm = 0;
+                line.newline = false;
+                line.dirty = true;
+                line.repaint = false;
+            }
+        }
+
         void grow(std::size_t count) {
             std::vector<tbline_t> grown;
             grown.reserve(m_lines.size() + count);
@@ -1077,7 +1099,6 @@ struct window_textbuffer_t {
     int dashed = 0;
 
     ScrollableLines lines{SCROLLBACK};
-    int scrollback = SCROLLBACK;
 
     int numchars = 0; // number of chars in last line: lines[0]
     glui32 *chars;    // alias to lines[0].chars
