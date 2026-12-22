@@ -1054,14 +1054,15 @@ struct window_textbuffer_t {
             }
         }
 
-        void grow(std::size_t count) {
-            std::vector<tbline_t> grown;
-            grown.reserve(m_lines.size() + count);
-            for (std::size_t i = 0; i < m_lines.size(); ++i) {
-                grown.push_back(std::move((*this)[i]));
+        void resize(std::size_t size) {
+            // Keep the newest lines in logical order even when the buffer wraps.
+            std::vector<tbline_t> resized;
+            resized.reserve(size);
+            for (std::size_t i = 0; i < std::min(size, m_lines.size()); ++i) {
+                resized.push_back(std::move((*this)[i]));
             }
-            grown.resize(m_lines.size() + count);
-            m_lines.swap(grown);
+            resized.resize(size);
+            m_lines.swap(resized);
             m_head = 0;
         }
 

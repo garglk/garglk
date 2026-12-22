@@ -40,6 +40,8 @@ static bool
 put_picture(window_textbuffer_t *dwin, const std::shared_ptr<picture_t> &pic, glui32 align, glui32 linkval);
 static void
 scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_break);
+static void
+clear_buffer(window_t *win);
 
 static void touch(window_textbuffer_t *dwin, int line)
 {
@@ -108,6 +110,27 @@ std::vector<char> gli_get_text(window_textbuffer_t *dwin)
     }
 
     return text;
+}
+
+static void resize_scrollbuffer(window_textbuffer_t *dwin, std::size_t size)
+{
+    dwin->lines.resize(size);
+    dwin->chars = dwin->lines[0].chars.data();
+    dwin->attrs = dwin->lines[0].attrs.data();
+}
+
+static void trim_scrollbuffer(window_textbuffer_t *dwin)
+{
+    // Allow some room for further wrapping near a block boundary.
+    std::size_t used = static_cast<std::size_t>(dwin->scrollmax) + 1;
+    std::size_t size = ((used + used / 4 + SCROLLBACK - 1) / SCROLLBACK) * SCROLLBACK;
+    if (size <= dwin->lines.size() / 2) {
+        try {
+            resize_scrollbuffer(dwin, size);
+        } catch (const std::bad_alloc &) {
+            // Keeping the existing buffer is fine if we can't allocate a smaller one.
+        }
+    }
 }
 
 static bool reflow(window_t *win)
@@ -194,7 +217,7 @@ static bool reflow(window_t *win)
 
     // clear window
 
-    win_textbuffer_clear(win);
+    clear_buffer(win);
 
     // and dump text back
 
@@ -236,6 +259,7 @@ static bool reflow(window_t *win)
 
     win->attr = oldattr;
 
+    trim_scrollbuffer(dwin);
     touchscroll(dwin);
     return true;
 }
@@ -940,7 +964,7 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
     std::size_t required = std::max(dwin->scrollmax, dwin->lastseen) + lines_to_scroll;
     if (required > dwin->lines.size()) {
         std::size_t blocks = (required - dwin->lines.size() + SCROLLBACK - 1) / SCROLLBACK;
-        dwin->lines.grow(blocks * SCROLLBACK);
+        resize_scrollbuffer(dwin, dwin->lines.size() + blocks * SCROLLBACK);
     }
 
     if (dwin->lastseen >= dwin->height) {
@@ -1281,7 +1305,7 @@ bool win_textbuffer_unputchar_uni(window_t *win, glui32 ch)
     return false;
 }
 
-void win_textbuffer_clear(window_t *win)
+static void clear_buffer(window_t *win)
 {
     window_textbuffer_t *dwin = win->winbuffer();
 
@@ -1309,6 +1333,12 @@ void win_textbuffer_clear(window_t *win)
     for (int i = 0; i < dwin->height; i++) {
         touch(dwin, i);
     }
+}
+
+void win_textbuffer_clear(window_t *win)
+{
+    clear_buffer(win);
+    trim_scrollbuffer(win->winbuffer());
 }
 
 // Prepare the window for line input.
