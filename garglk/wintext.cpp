@@ -110,7 +110,7 @@ std::vector<char> gli_get_text(window_textbuffer_t *dwin)
     return text;
 }
 
-static void reflow(window_t *win)
+static bool reflow(window_t *win)
 {
     window_textbuffer_t *dwin = win->winbuffer();
     int inputbyte = -1;
@@ -119,7 +119,7 @@ static void reflow(window_t *win)
     int i, k, p, s;
 
     if (dwin->height < 4 || dwin->width < 20) {
-        return;
+        return false;
     }
 
     dwin->lines[0].len = dwin->numchars;
@@ -144,7 +144,7 @@ static void reflow(window_t *win)
         charbuf.resize(SCROLLBACK * TBLINELEN);
         replays.reserve(SCROLLBACK * 3);
     } catch (const std::bad_alloc &) {
-        return;
+        return false;
     }
 
     // copy text to temp buffers
@@ -232,6 +232,7 @@ static void reflow(window_t *win)
     win->attr = oldattr;
 
     touchscroll(dwin);
+    return true;
 }
 
 // Transparent overlays neither draw nor reserve space for a scrollbar.
@@ -257,18 +258,6 @@ void win_textbuffer_rearrange(window_t *win, rect_t *box)
     win->yadj = (box->y1 - box->y0 - rnd);
     dwin->owner->bbox.y0 += (box->y1 - box->y0 - rnd);
 
-    // Text is wrapped against the exact pixel width (see
-    // win_textbuffer_putchar_uni), so a resize of even a single pixel can
-    // change where words break. Reflowing only when the character width
-    // changes leaves the layout stale for up to a cell's worth of pixels,
-    // and win_textbuffer_redraw then truncates the overhanging characters
-    // instead of wrapping them.
-    if (newwid != dwin->width || newpixwid != dwin->pixel_width) {
-        dwin->width = newwid;
-        dwin->pixel_width = newpixwid;
-        reflow(win);
-    }
-
     if (newhgt != dwin->height) {
         // scroll up if we obscure new lines
         if (dwin->lastseen >= newhgt - 1) {
@@ -287,6 +276,23 @@ void win_textbuffer_rearrange(window_t *win, rect_t *box)
         touchscroll(dwin);
 
         dwin->copybuf.clear();
+    }
+
+    // Text is wrapped against the exact pixel width (see
+    // win_textbuffer_putchar_uni), so a resize of even a single pixel can
+    // change where words break. Reflowing only when the character width
+    // changes leaves the layout stale for up to a cell's worth of pixels,
+    // and win_textbuffer_redraw then truncates the overhanging characters
+    // instead of wrapping them.
+    if (newwid != dwin->width || newpixwid != dwin->pixel_width) {
+        dwin->width = newwid;
+        // Leave the layout invalid if the window is too small to reflow.
+        // A height-only resize can then retry even at the same pixel width.
+        if (reflow(win)) {
+            dwin->pixel_width = newpixwid;
+        } else {
+            dwin->pixel_width.reset();
+        }
     }
 }
 
