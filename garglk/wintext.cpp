@@ -118,6 +118,11 @@ static bool reflow(window_t *win)
     attr_t oldattr;
     int i, k, p, s;
 
+    // Don't bother reflowing with an empty window.
+    if (dwin->scrollmax == 0 && dwin->numchars == 0 && !dwin->lines[0].lpic && !dwin->lines[0].rpic) {
+        return true;
+    }
+
     if (dwin->height < 4 || dwin->width < 20) {
         return false;
     }
