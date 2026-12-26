@@ -277,7 +277,10 @@ void startProgram (size_t cacheSize)
 next:
 #ifdef GIT_NEED_TICK
     // Calling this for every instruction is slow.
-    if (++ticks == 1000) { ticks = 0; glk_tick(); }
+    if (++ticks == 1000) {
+        ticks = 0;
+        glk_tick();
+    }
 #endif
 
     switch (*pc++)
