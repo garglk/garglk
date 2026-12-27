@@ -227,6 +227,7 @@ void startProgram (size_t cacheSize)
     
     git_uint32 maybe_unused glulxPC = 0;
     git_uint32 maybe_unused glulxOpcode = 0;
+    int maybe_unused ticks = 0; // Instructions since the last glk_tick().
 
     acceleration_func accelfunc;
 
@@ -275,7 +276,11 @@ void startProgram (size_t cacheSize)
 //#define NEXT do { CHECK_USED(0); CHECK_FREE(0); goto next; } while (0)
 next:
 #ifdef GIT_NEED_TICK
-    glk_tick();
+    // Calling this for every instruction is slow.
+    if (++ticks == 1000) {
+        ticks = 0;
+        glk_tick();
+    }
 #endif
 
     switch (*pc++)
