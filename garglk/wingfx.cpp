@@ -55,10 +55,18 @@ void win_graphics_rearrange(window_t *win, rect_t *box)
         dwin->w = 0;
         dwin->h = 0;
         dwin->rgb.clear();
+        dwin->links.clear();
         return;
     }
 
     dwin->rgb.resize(newwid, newhgt, true);
+    // Discard cropped links along with their pixels. New areas start unlinked.
+    dwin->links.resize(newhgt);
+    for (auto &row : dwin->links) {
+        if (!row.empty()) {
+            row.resize(newwid);
+        }
+    }
     dwin->w = newwid;
     dwin->h = newhgt;
 
@@ -139,13 +147,34 @@ bool win_graphics_draw_picture(std::shared_ptr<picture_t> pic, window_graphics_t
     return true;
 }
 
+// The caller has already clipped the rectangle to the graphics window.
+static void set_hyperlinks(window_graphics_t *dwin, glui32 link, int x0, int y0, int x1, int y1)
+{
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+
+    for (int y = y0; y < y1; ++y) {
+        auto &row = dwin->links[y];
+        if (link == 0 && x0 == 0 && x1 == dwin->w) {
+            row.clear();
+            continue;
+        }
+        if (link != 0 && row.empty()) {
+            row.resize(dwin->w);
+        }
+        if (!row.empty()) {
+            std::fill(row.begin() + x0, row.begin() + x1, link);
+        }
+    }
+}
+
 void win_graphics_erase_rect(window_graphics_t *dwin, bool whole,
     glsi32 x0, glsi32 y0, glui32 width, glui32 height)
 {
     int x1 = x0 + width;
     int y1 = y0 + height;
     int x, y;
-    int hx0, hx1, hy0, hy1;
 
     if (whole) {
         x0 = 0;
@@ -179,13 +208,7 @@ void win_graphics_erase_rect(window_graphics_t *dwin, bool whole,
         y1 = dwin->h;
     }
 
-    hx0 = dwin->owner->bbox.x0 + x0;
-    hx1 = dwin->owner->bbox.x0 + x1;
-    hy0 = dwin->owner->bbox.y0 + y0;
-    hy1 = dwin->owner->bbox.y0 + y1;
-
-    // zero out hyperlinks for these coordinates
-    gli_put_hyperlink(0, hx0, hy0, hx1, hy1);
+    set_hyperlinks(dwin, 0, x0, y0, x1, y1);
 
     for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
@@ -206,7 +229,6 @@ void win_graphics_fill_rect(window_graphics_t *dwin, glui32 color,
     x1 = gli_zoom_int(x1);
     y1 = gli_zoom_int(y1);
     int x, y;
-    int hx0, hx1, hy0, hy1;
 
     Pixel<3> col((color >> 16) & 0xff,
                  (color >> 8) & 0xff,
@@ -217,13 +239,7 @@ void win_graphics_fill_rect(window_graphics_t *dwin, glui32 color,
     x1 = std::clamp(x1, 0, dwin->w);
     y1 = std::clamp(y1, 0, dwin->h);
 
-    hx0 = dwin->owner->bbox.x0 + x0;
-    hx1 = dwin->owner->bbox.x0 + x1;
-    hy0 = dwin->owner->bbox.y0 + y0;
-    hy1 = dwin->owner->bbox.y0 + y1;
-
-    // zero out hyperlinks for these coordinates
-    gli_put_hyperlink(0, hx0, hy0, hx1, hy1);
+    set_hyperlinks(dwin, 0, x0, y0, x1, y1);
 
     for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
@@ -246,7 +262,6 @@ static void drawpicture(const picture_t *src, window_graphics_t *dst,
 {
     int dx1, dy1, x1, y1, sx0, sy0, sx1, sy1;
     int w, h;
-    int hx0, hx1, hy0, hy1;
     std::shared_ptr<picture_t> scaled;
 
     if (width != src->w || height != src->h) {
@@ -290,13 +305,7 @@ static void drawpicture(const picture_t *src, window_graphics_t *dst,
         y1 = dy1;
     }
 
-    hx0 = dst->owner->bbox.x0 + x0;
-    hx1 = dst->owner->bbox.x0 + x1;
-    hy0 = dst->owner->bbox.y0 + y0;
-    hy1 = dst->owner->bbox.y0 + y1;
-
-    // zero out or set hyperlink for these coordinates
-    gli_put_hyperlink(linkval, hx0, hy0, hx1, hy1);
+    set_hyperlinks(dst, linkval, x0, y0, x1, y1);
 
     w = sx1 - sx0;
     h = sy1 - sy0;

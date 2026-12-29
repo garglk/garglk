@@ -1163,6 +1163,8 @@ struct window_graphics_t {
     bool dirty = false;
     int w = 0, h = 0;
     Canvas<3> rgb;
+    // Window-relative hyperlink IDs. Rows without links can stay empty.
+    std::vector<std::vector<glui32>> links;
 };
 
 // ----------------------------------------------------------------------

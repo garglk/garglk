@@ -118,6 +118,21 @@ glui32 gli_get_hyperlink(int x, int y)
         return 0;
     }
 
+    // Graphics windows retain their pixels and links across rearrangements.
+    // The screen mask is rebuilt from scratch for text windows.
+    for (auto *win = glk_window_iterate(nullptr, nullptr); win != nullptr; win = glk_window_iterate(win, nullptr)) {
+        if (win->type != wintype_Graphics) {
+            continue;
+        }
+        const auto *gfx = win->wingraphics();
+        int dx = x - win->bbox.x0;
+        int dy = y - win->bbox.y0;
+        if (dx >= 0 && dx < gfx->w && dy >= 0 && dy < gfx->h) {
+            const auto &row = gfx->links[dy];
+            return row.empty() ? 0 : row[dx];
+        }
+    }
+
     return gli_mask.links[x][y];
 }
 
