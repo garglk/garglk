@@ -1019,10 +1019,65 @@ struct tbline_t {
 };
 
 struct window_textbuffer_t {
+    class ScrollableLines {
+    public:
+        explicit ScrollableLines(std::size_t size) : m_lines(size) {
+        }
+
+        tbline_t &operator[](std::size_t index) {
+            return m_lines[(m_head + index) % m_lines.size()];
+        }
+
+        const tbline_t &operator[](std::size_t index) const {
+            return m_lines[(m_head + index) % m_lines.size()];
+        }
+
+        [[nodiscard]] std::size_t size() const {
+            return m_lines.size();
+        }
+
+        void clear() {
+            for (auto &line : m_lines) {
+                line.len = 0;
+                line.flow_break_pos.reset();
+
+                line.lpic.reset();
+                line.rpic.reset();
+
+                line.lhyper = 0;
+                line.rhyper = 0;
+                line.lm = 0;
+                line.rm = 0;
+                line.newline = false;
+                line.dirty = true;
+                line.repaint = false;
+            }
+        }
+
+        void resize(std::size_t size) {
+            // Keep the newest lines in logical order even when the buffer wraps.
+            std::vector<tbline_t> resized;
+            resized.reserve(size);
+            for (std::size_t i = 0; i < std::min(size, m_lines.size()); ++i) {
+                resized.push_back(std::move((*this)[i]));
+            }
+            resized.resize(size);
+            m_lines.swap(resized);
+            m_head = 0;
+        }
+
+        void scroll(std::size_t count) {
+            m_head = (m_head + m_lines.size() - count) % m_lines.size();
+        }
+
+    private:
+        std::vector<tbline_t> m_lines;
+        std::size_t m_head = 0;
+    };
+
     explicit window_textbuffer_t(window_t *owner_) :
         owner(owner_)
     {
-        lines.resize(scrollback);
         chars = lines[0].chars.data();
         attrs = lines[0].attrs.data();
     }
@@ -1044,12 +1099,13 @@ struct window_textbuffer_t {
     int spaced = 0;
     int dashed = 0;
 
-    std::vector<tbline_t> lines;
-    int scrollback = SCROLLBACK;
+    ScrollableLines lines{SCROLLBACK};
 
     int numchars = 0; // number of chars in last line: lines[0]
     glui32 *chars;    // alias to lines[0].chars
     attr_t *attrs;    // alias to lines[0].attrs
+
+    int max_picture_height = 0;
 
     // adjust margins temporarily for images
     int ladjw = 0;
@@ -1107,6 +1163,8 @@ struct window_graphics_t {
     bool dirty = false;
     int w = 0, h = 0;
     Canvas<3> rgb;
+    // Window-relative hyperlink IDs. Rows without links can stay empty.
+    std::vector<std::vector<glui32>> links;
 };
 
 // ----------------------------------------------------------------------

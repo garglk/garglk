@@ -174,6 +174,10 @@ bool win_textgrid_unputchar_uni(window_t *win, glui32 ch)
     tgline_t *ln;
     int oldx = dwin->curx, oldy = dwin->cury;
 
+    if (dwin->width == 0 || dwin->height == 0) {
+        return false;
+    }
+
     // Move the cursor back.
     if (dwin->curx >= dwin->width) {
         dwin->curx = dwin->width - 1;

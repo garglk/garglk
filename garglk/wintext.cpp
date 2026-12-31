@@ -40,6 +40,8 @@ static bool
 put_picture(window_textbuffer_t *dwin, const std::shared_ptr<picture_t> &pic, glui32 align, glui32 linkval);
 static void
 scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_break);
+static void
+clear_buffer(window_t *win);
 
 static void touch(window_textbuffer_t *dwin, int line)
 {
@@ -80,7 +82,7 @@ static void touchscroll(window_textbuffer_t *dwin)
     int i;
     gli_clear_selection();
     winrepaint(win->bbox.x0, win->bbox.y0, win->bbox.x1, win->bbox.y1);
-    for (i = 0; i < dwin->scrollmax; i++) {
+    for (i = 0; i < dwin->height; i++) {
         dwin->lines[i].dirty = true;
     }
 
@@ -91,11 +93,9 @@ static void touchscroll(window_textbuffer_t *dwin)
 
 std::vector<char> gli_get_text(window_textbuffer_t *dwin)
 {
-    int s = dwin->scrollmax < SCROLLBACK ? dwin->scrollmax : SCROLLBACK - 1;
-
     std::vector<char> text;
-    for (int lineidx = s; lineidx >= 0; lineidx--) {
-        auto line = dwin->lines[lineidx];
+    for (int lineidx = dwin->scrollmax; lineidx >= 0; lineidx--) {
+        const auto &line = dwin->lines[lineidx];
         for (int charidx = 0; charidx < line.len; charidx++) {
             std::array<char, 4> buf;
             auto n = gli_encode_utf8(line.chars[charidx], buf.data(), 4);
@@ -112,7 +112,28 @@ std::vector<char> gli_get_text(window_textbuffer_t *dwin)
     return text;
 }
 
-static void reflow(window_t *win)
+static void resize_scrollbuffer(window_textbuffer_t *dwin, std::size_t size)
+{
+    dwin->lines.resize(size);
+    dwin->chars = dwin->lines[0].chars.data();
+    dwin->attrs = dwin->lines[0].attrs.data();
+}
+
+static void trim_scrollbuffer(window_textbuffer_t *dwin)
+{
+    // Allow some room for further wrapping near a block boundary.
+    std::size_t used = static_cast<std::size_t>(dwin->scrollmax) + 1;
+    std::size_t size = ((used + used / 4 + SCROLLBACK - 1) / SCROLLBACK) * SCROLLBACK;
+    if (size <= dwin->lines.size() / 2) {
+        try {
+            resize_scrollbuffer(dwin, size);
+        } catch (const std::bad_alloc &) {
+            // Keeping the existing buffer is fine if we can't allocate a smaller one.
+        }
+    }
+}
+
+static bool reflow(window_t *win)
 {
     window_textbuffer_t *dwin = win->winbuffer();
     int inputbyte = -1;
@@ -120,8 +141,13 @@ static void reflow(window_t *win)
     attr_t oldattr;
     int i, k, p, s;
 
+    // Don't bother reflowing with an empty window.
+    if (dwin->scrollmax == 0 && dwin->numchars == 0 && !dwin->lines[0].lpic && !dwin->lines[0].rpic) {
+        return true;
+    }
+
     if (dwin->height < 4 || dwin->width < 20) {
-        return;
+        return false;
     }
 
     dwin->lines[0].len = dwin->numchars;
@@ -146,7 +172,7 @@ static void reflow(window_t *win)
         charbuf.resize(SCROLLBACK * TBLINELEN);
         replays.reserve(SCROLLBACK * 3);
     } catch (const std::bad_alloc &) {
-        return;
+        return false;
     }
 
     // copy text to temp buffers
@@ -191,7 +217,7 @@ static void reflow(window_t *win)
 
     // clear window
 
-    win_textbuffer_clear(win);
+    clear_buffer(win);
 
     // and dump text back
 
@@ -233,7 +259,9 @@ static void reflow(window_t *win)
 
     win->attr = oldattr;
 
+    trim_scrollbuffer(dwin);
     touchscroll(dwin);
+    return true;
 }
 
 // Transparent overlays neither draw nor reserve space for a scrollbar.
@@ -259,18 +287,6 @@ void win_textbuffer_rearrange(window_t *win, rect_t *box)
     win->yadj = (box->y1 - box->y0 - rnd);
     dwin->owner->bbox.y0 += (box->y1 - box->y0 - rnd);
 
-    // Text is wrapped against the exact pixel width (see
-    // win_textbuffer_putchar_uni), so a resize of even a single pixel can
-    // change where words break. Reflowing only when the character width
-    // changes leaves the layout stale for up to a cell's worth of pixels,
-    // and win_textbuffer_redraw then truncates the overhanging characters
-    // instead of wrapping them.
-    if (newwid != dwin->width || newpixwid != dwin->pixel_width) {
-        dwin->width = newwid;
-        dwin->pixel_width = newpixwid;
-        reflow(win);
-    }
-
     if (newhgt != dwin->height) {
         // scroll up if we obscure new lines
         if (dwin->lastseen >= newhgt - 1) {
@@ -289,6 +305,23 @@ void win_textbuffer_rearrange(window_t *win, rect_t *box)
         touchscroll(dwin);
 
         dwin->copybuf.clear();
+    }
+
+    // Text is wrapped against the exact pixel width (see
+    // win_textbuffer_putchar_uni), so a resize of even a single pixel can
+    // change where words break. Reflowing only when the character width
+    // changes leaves the layout stale for up to a cell's worth of pixels,
+    // and win_textbuffer_redraw then truncates the overhanging characters
+    // instead of wrapping them.
+    if (newwid != dwin->width || newpixwid != dwin->pixel_width) {
+        dwin->width = newwid;
+        // Leave the layout invalid if the window is too small to reflow.
+        // A height-only resize can then retry even at the same pixel width.
+        if (reflow(win)) {
+            dwin->pixel_width = newpixwid;
+        } else {
+            dwin->pixel_width.reset();
+        }
     }
 }
 
@@ -434,7 +467,7 @@ void win_textbuffer_redraw(window_t *win)
     // Erase the old marker when the boundary moves.
     if (dwin->prev_unread_marker_line != dwin->unread_marker_line
             && dwin->prev_unread_marker_line.has_value()
-            && *dwin->prev_unread_marker_line < dwin->scrollback) {
+            && static_cast<std::size_t>(*dwin->prev_unread_marker_line) < dwin->lines.size()) {
         dwin->lines[*dwin->prev_unread_marker_line].dirty = true;
         // Line repainting does not cover the margin square.
         if (unread_marker_mode() == 2 && !win->is_transparent()) {
@@ -806,37 +839,40 @@ void win_textbuffer_redraw(window_t *win)
     // draw the images
     //
 
-    for (i = 0; i < dwin->scrollback; i++) {
-        ln = dwin->lines[i];
-
+    // A picture anchored above the viewport can still extend into it.
+    for (i = dwin->scrollpos; i <= dwin->scrollmax && dwin->max_picture_height > 0; i++) {
         y = y0 + (dwin->height - (i - dwin->scrollpos) - 1) * gli_leading;
+        if (y + dwin->max_picture_height <= y0) {
+            break;
+        }
 
-        if (ln.lpic) {
-            if (y < y1 && y + ln.lpic->h > y0) {
-                gli_draw_picture(ln.lpic.get(),
+        const auto &line = dwin->lines[i];
+        if (line.lpic) {
+            if (y < y1 && y + line.lpic->h > y0) {
+                gli_draw_picture(line.lpic.get(),
                         x0 / GLI_SUBPIX, y,
                         x0 / GLI_SUBPIX, y0, x1 / GLI_SUBPIX, y1);
-                link = ln.lhyper;
+                link = line.lhyper;
                 hy0 = y > y0 ? y : y0;
-                hy1 = y + ln.lpic->h < y1 ? y + ln.lpic->h : y1;
+                hy1 = y + line.lpic->h < y1 ? y + line.lpic->h : y1;
                 hx0 = x0 / GLI_SUBPIX;
-                hx1 = x0 / GLI_SUBPIX + ln.lpic->w < x1 / GLI_SUBPIX
-                            ? x0 / GLI_SUBPIX + ln.lpic->w
+                hx1 = x0 / GLI_SUBPIX + line.lpic->w < x1 / GLI_SUBPIX
+                            ? x0 / GLI_SUBPIX + line.lpic->w
                             : x1 / GLI_SUBPIX;
                 gli_put_hyperlink(link, hx0, hy0, hx1, hy1);
             }
         }
 
-        if (ln.rpic) {
-            if (y < y1 && y + ln.rpic->h > y0) {
-                gli_draw_picture(ln.rpic.get(),
-                        x1 / GLI_SUBPIX - ln.rpic->w, y,
+        if (line.rpic) {
+            if (y < y1 && y + line.rpic->h > y0) {
+                gli_draw_picture(line.rpic.get(),
+                        x1 / GLI_SUBPIX - line.rpic->w, y,
                         x0 / GLI_SUBPIX, y0, x1 / GLI_SUBPIX, y1);
-                link = ln.rhyper;
+                link = line.rhyper;
                 hy0 = y > y0 ? y : y0;
-                hy1 = y + ln.rpic->h < y1 ? y + ln.rpic->h : y1;
-                hx0 = x1 / GLI_SUBPIX - ln.rpic->w > x0 / GLI_SUBPIX
-                            ? x1 / GLI_SUBPIX - ln.rpic->w
+                hy1 = y + line.rpic->h < y1 ? y + line.rpic->h : y1;
+                hx0 = x1 / GLI_SUBPIX - line.rpic->w > x0 / GLI_SUBPIX
+                            ? x1 / GLI_SUBPIX - line.rpic->w
                             : x0 / GLI_SUBPIX;
                 hx1 = x1 / GLI_SUBPIX;
                 gli_put_hyperlink(link, hx0, hy0, hx1, hy1);
@@ -903,34 +939,6 @@ void win_textbuffer_redraw(window_t *win)
     }
 }
 
-static void scrollresize(window_textbuffer_t *dwin)
-{
-    int i;
-
-    dwin->lines.resize(dwin->scrollback + SCROLLBACK);
-
-    dwin->chars = dwin->lines[0].chars.data();
-    dwin->attrs = dwin->lines[0].attrs.data();
-
-    for (i = dwin->scrollback; i < (dwin->scrollback + SCROLLBACK); i++) {
-        dwin->lines[i].dirty = false;
-        dwin->lines[i].repaint = false;
-        dwin->lines[i].lm = 0;
-        dwin->lines[i].rm = 0;
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-        dwin->lines[i].newline = false;
-        dwin->lines[i].chars.fill(' ');
-        dwin->lines[i].attrs.fill(attr_t{});
-    }
-
-    dwin->scrollback += SCROLLBACK;
-}
-
 static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_break = false)
 {
     int i;
@@ -952,10 +960,11 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
         *dwin->unread_marker_line += lines_to_scroll;
     }
 
-    // A flow break past a tall image can scroll by more than one resize adds.
-    while (dwin->scrollmax > dwin->scrollback - lines_to_scroll
-            || dwin->lastseen > dwin->scrollback - lines_to_scroll) {
-        scrollresize(dwin);
+    // Grow once even when a tall image spans several scrollback blocks.
+    std::size_t required = std::max(dwin->scrollmax, dwin->lastseen) + lines_to_scroll;
+    if (required > dwin->lines.size()) {
+        std::size_t blocks = (required - dwin->lines.size() + SCROLLBACK - 1) / SCROLLBACK;
+        resize_scrollbuffer(dwin, dwin->lines.size() + blocks * SCROLLBACK);
     }
 
     if (dwin->lastseen >= dwin->height) {
@@ -981,12 +990,9 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
         line_0.flow_break_pos = line_0.len;
     }
 
-    for (i = dwin->scrollback - 1; i > lines_to_scroll - 1; i--) {
-        dwin->lines[i] = dwin->lines[i - lines_to_scroll];
-        if (i < dwin->height) {
-            touch(dwin, i);
-        }
-    }
+    dwin->lines.scroll(lines_to_scroll);
+    dwin->chars = dwin->lines[0].chars.data();
+    dwin->attrs = dwin->lines[0].attrs.data();
 
     if (flow_break) {
         dwin->radjn = 0;
@@ -1007,18 +1013,10 @@ static void scrolloneline(window_textbuffer_t *dwin, bool forced, bool flow_brea
     }
 
     for (i = 0; i < lines_to_scroll; i++) {
-        touch(dwin, i);
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-        dwin->lines[i].newline = false;
-        dwin->lines[i].lm = dwin->ladjw;
-        dwin->lines[i].rm = dwin->radjw;
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].chars.fill(' ');
-        dwin->lines[i].attrs.fill(attr_t{});
+        auto &line = dwin->lines[i];
+        line = tbline_t{};
+        line.lm = dwin->ladjw;
+        line.rm = dwin->radjw;
     }
 
     dwin->numchars = 0;
@@ -1307,15 +1305,15 @@ bool win_textbuffer_unputchar_uni(window_t *win, glui32 ch)
     return false;
 }
 
-void win_textbuffer_clear(window_t *win)
+static void clear_buffer(window_t *win)
 {
     window_textbuffer_t *dwin = win->winbuffer();
-    int i;
 
     win->attr.fgcolor = gli_override_fg;
     win->attr.bgcolor = gli_override_bg;
     win->attr.reverse = false;
 
+    dwin->max_picture_height = 0;
     dwin->ladjw = dwin->radjw = 0;
     dwin->ladjn = dwin->radjn = 0;
 
@@ -1325,30 +1323,22 @@ void win_textbuffer_clear(window_t *win)
     dwin->numchars = 0;
     dwin->inview = 0;
 
-    for (i = 0; i < dwin->scrollback; i++) {
-        dwin->lines[i].len = 0;
-        dwin->lines[i].flow_break_pos.reset();
-
-        dwin->lines[i].lpic.reset();
-        dwin->lines[i].rpic.reset();
-
-        dwin->lines[i].lhyper = 0;
-        dwin->lines[i].rhyper = 0;
-        dwin->lines[i].lm = 0;
-        dwin->lines[i].rm = 0;
-        dwin->lines[i].newline = false;
-        dwin->lines[i].dirty = true;
-        dwin->lines[i].repaint = false;
-    }
+    dwin->lines.clear();
 
     dwin->lastseen = 0;
     dwin->scrollpos = 0;
     dwin->scrollmax = 0;
     dwin->unread_marker_line.reset();
 
-    for (i = 0; i < dwin->height; i++) {
+    for (int i = 0; i < dwin->height; i++) {
         touch(dwin, i);
     }
+}
+
+void win_textbuffer_clear(window_t *win)
+{
+    clear_buffer(win);
+    trim_scrollbuffer(win->winbuffer());
 }
 
 // Prepare the window for line input.
@@ -1828,6 +1818,14 @@ void win_textbuffer_store_selection(window_textbuffer_t *dwin)
     gli_clipboard_copy(std::vector<glui32>(&dwin->chars[start], &dwin->chars[end]));
 }
 
+static void recall_history(window_textbuffer_t *dwin)
+{
+    // The current input request may be shorter than the one that saved this command.
+    auto &entry = *dwin->history_it;
+    int len = std::min<int>(entry.size(), dwin->inmax);
+    put_text_uni(dwin, entry.data(), len, dwin->infence, dwin->numchars - dwin->infence);
+}
+
 // Any key, during line input.
 void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
 {
@@ -1878,7 +1876,7 @@ void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
         // of history, so do nothing).
         if (dwin->history_it + 1 != dwin->history.end()) {
             ++dwin->history_it;
-            put_text_uni(dwin, dwin->history_it->data(), dwin->history_it->size(), dwin->infence, dwin->numchars - dwin->infence);
+            recall_history(dwin);
         }
         break;
 
@@ -1891,7 +1889,7 @@ void gcmd_buffer_accept_readline(window_t *win, glui32 arg)
 
         // Load the next (newer) history entry.
         --dwin->history_it;
-        put_text_uni(dwin, dwin->history_it->data(), dwin->history_it->size(), dwin->infence, dwin->numchars - dwin->infence);
+        recall_history(dwin);
 
         // If we're at the beginning now, we're done cycling, and have
         // reloaded the user's currently-typed text. Since cycling is over,
@@ -2095,6 +2093,7 @@ static bool put_picture(window_textbuffer_t *dwin, const std::shared_ptr<picture
         }
     }
 
+    dwin->max_picture_height = std::max(dwin->max_picture_height, pic->h);
     return true;
 }
 
